@@ -28,7 +28,7 @@ button:disabled{opacity:.5}
 .stat{font-size:14px;color:var(--mute);margin-bottom:10px}
 .item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 4px;border-bottom:1px solid #eef5f0}
 .item:last-child{border-bottom:0}
-.t{font-size:14px;word-break:break-all}
+.t{font-size:14px;word-break:break-all;white-space:pre-wrap}
 .c{font-size:12px;color:var(--mute)}
 .tag{display:inline-block;font-size:11px;background:var(--g3);color:var(--g1);border-radius:6px;padding:1px 6px;margin-left:4px}
 .hide{display:none}
@@ -69,7 +69,7 @@ button:disabled{opacity:.5}
 <script>
 // 小说章节切分核心逻辑（浏览器和 node 共用）
 (function (root) {
-  const CH_RE = /^\s*(第\s*[零〇一二两三四五六七八九十百千万0-9０-９]+\s*[章回节卷])(.*)$/;
+  const CH_RE = /^\s*(第\s*[零〇一二两三四五六七八九十百千万0-9０-９]+\s*[章回节卷])(?:\s+(.*)|[:：]\s*(.*))?$/;
 
   function countChars(s) {
     // 字数 = 去掉所有空白后的字符数（含标点）
@@ -93,7 +93,7 @@ button:disabled{opacity:.5}
       const m = line.match(CH_RE);
       if (m && line.trim().length <= 60) {
         if (cur.title !== null || cur.lines.some(l => l.trim())) chapters.push(cur);
-        cur = { title: line.trim(), num: m[1].replace(/\s+/g, ''), name: m[2].trim(), lines: [] };
+        cur = { title: line.trim(), num: m[1].replace(/\s+/g, ''), name: (m[2] || m[3] || '').trim(), lines: [] };
       } else {
         cur.lines.push(line);
       }
@@ -182,7 +182,7 @@ function download(name,text){
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);
 }
 function partText(p){return p.title?p.title+'\n\n'+p.body+'\n':p.body+'\n';}
-function fileName(p,i){const pad=String(i+1).padStart(String(result.length).length,'0');return pad+' '+safe(p.title||'简介')+'.txt';}
+function fileName(p,i){const pad=String(i+(result[0]&&result[0].preface?0:1)).padStart(String(result.length).length,'0');return pad+' '+safe(p.title||'简介')+'.txt';}
 $('go').onclick=()=>{
   const text=$('paste').value.trim()?$('paste').value:rawText;
   if(!text.trim()){alert('先选一个 txt 文件或粘贴文字哦');return;}
@@ -199,11 +199,11 @@ $('go').onclick=()=>{
   $('eachHint').classList.toggle('hide',!$('optEach').checked);
   const list=$('list');list.innerHTML='';
   result.forEach((p,i)=>{
+    if(p.preface) return;
     const d=document.createElement('div');d.className='item';
     const info=document.createElement('div');
     info.innerHTML='<div class="t"></div><div class="c"></div>';
     info.querySelector('.t').textContent=p.title||'（第一章前的内容）';
-    if(p.partCount>1){const s=document.createElement('span');s.className='tag';s.textContent=(p.partIndex+1)+'/'+p.partCount;info.querySelector('.t').appendChild(s);}
     info.querySelector('.c').textContent=p.chars.toLocaleString()+' 字';
     d.appendChild(info);
     if($('optEach').checked){const b=document.createElement('button');b.className='small light';b.textContent='下载';b.onclick=()=>download(fileName(p,i),partText(p));d.appendChild(b);}
@@ -215,7 +215,7 @@ $('go').onclick=()=>{
 $('dlAll').onclick=()=>download(safe(baseName)+'（已切分）.txt',result.map(partText).join('\n'));
 $('dlEach').onclick=async()=>{
   const b=$('dlEach');b.disabled=true;
-  for(let i=0;i<result.length;i++){download(fileName(result[i],i),partText(result[i]));b.textContent='下载中 '+(i+1)+'/'+result.length;await new Promise(r=>setTimeout(r,400));}
+  for(let i=0;i<result.length;i++){if(result[i].preface)continue;download(fileName(result[i],i),partText(result[i]));b.textContent='下载中 '+(i+1)+'/'+result.length;await new Promise(r=>setTimeout(r,400));}
   b.textContent='全部单章下载';b.disabled=false;
 };
 </script>
