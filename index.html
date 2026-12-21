@@ -16,6 +16,7 @@ main{max-width:760px;margin:-14px auto 40px;padding:0 12px}
 h2{font-size:16px;margin:0 0 12px;color:var(--g1)}
 .drop{border:2px dashed var(--g2);border-radius:12px;padding:22px;text-align:center;color:var(--mute);background:#f8fcf9;cursor:pointer}
 .drop b{color:var(--g1)}
+.drop.over{background:var(--g3);border-color:var(--g1);color:var(--g1)}
 textarea{width:100%;min-height:120px;border:1px solid var(--g3);border-radius:10px;padding:10px;font-size:14px;margin-top:10px;resize:vertical;color:var(--ink)}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:8px 0}
 .row label{font-size:14px}
@@ -40,7 +41,7 @@ button:disabled{opacity:.5}
 <main>
 <div class="card">
   <h2>1. 放入小说</h2>
-  <div class="drop" id="drop"><b>点这里选 txt 文件</b><br><span id="fname">支持 UTF-8 和 GBK 编码</span></div>
+  <div class="drop" id="drop"><b>把 txt 拖到这里，或点这里选文件</b><br><span id="fname">支持 UTF-8 和 GBK 编码</span></div>
   <input type="file" id="file" accept=".txt,text/plain" class="hide">
   <textarea id="paste" placeholder="或者直接把文字粘贴到这里"></textarea>
 </div>
@@ -165,15 +166,19 @@ let rawText='',baseName='小说',result=[];
 ['limit','merge'].forEach(k=>{const v=localStorage.getItem('fenge_'+k);if(v)$(k).value=v;});
 ['optAll','optEach'].forEach(k=>{const v=localStorage.getItem('fenge_'+k);if(v!==null)$(k).checked=v==='1';});
 $('drop').onclick=()=>$('file').click();
-$('file').onchange=async e=>{
-  const f=e.target.files[0]; if(!f) return;
+async function loadFile(f){
+  if(!f) return;
   const buf=await f.arrayBuffer();
   try{rawText=new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch(_){rawText=new TextDecoder('gb18030').decode(buf);}
   rawText=rawText.replace(/^\uFEFF/,'');
   baseName=f.name.replace(/\.txt$/i,'');
   $('fname').textContent=f.name+'（'+Fenge.countChars(rawText).toLocaleString()+' 字）';
   $('paste').value='';
-};
+}
+$('file').onchange=e=>loadFile(e.target.files[0]);
+['dragenter','dragover'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();$('drop').classList.add('over');}));
+['dragleave','dragend'].forEach(ev=>document.addEventListener(ev,e=>{if(!e.relatedTarget)$('drop').classList.remove('over');}));
+document.addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');const f=e.dataTransfer.files[0];if(f)loadFile(f);});
 function safe(s){return s.replace(/[\\/:*?"<>|]/g,'_').replace(/\s+/g,' ').trim()||'未命名';}
 function download(name,text){
   const a=document.createElement('a');
