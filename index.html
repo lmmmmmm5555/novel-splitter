@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小说章节切分</title>
+<style>
+:root{--bg:#f1f7f2;--card:#fff;--g1:#2f7d4f;--g2:#4caf74;--g3:#d6eedd;--ink:#1f3a2a;--mute:#6b8a77}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(135deg,var(--g1),var(--g2));color:#fff;padding:22px 18px 26px}
+header h1{margin:0;font-size:22px}
+header p{margin:6px 0 0;opacity:.9;font-size:14px}
+main{max-width:760px;margin:-14px auto 40px;padding:0 12px}
+.card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(47,125,79,.08)}
+h2{font-size:16px;margin:0 0 12px;color:var(--g1)}
+.drop{border:2px dashed var(--g2);border-radius:12px;padding:22px;text-align:center;color:var(--mute);background:#f8fcf9;cursor:pointer}
+.drop b{color:var(--g1)}
+textarea{width:100%;min-height:120px;border:1px solid var(--g3);border-radius:10px;padding:10px;font-size:14px;margin-top:10px;resize:vertical;color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:8px 0}
+.row label{font-size:14px}
+input[type=number]{width:90px;padding:7px;border:1px solid var(--g3);border-radius:8px;font-size:15px}
+input[type=checkbox]{accent-color:var(--g1);width:18px;height:18px;vertical-align:-3px}
+button{background:var(--g1);color:#fff;border:0;border-radius:10px;padding:11px 18px;font-size:15px;cursor:pointer}
+button.light{background:var(--g3);color:var(--g1)}
+button.small{padding:6px 12px;font-size:13px}
+button:disabled{opacity:.5}
+.stat{font-size:14px;color:var(--mute);margin-bottom:10px}
+.item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 4px;border-bottom:1px solid #eef5f0}
+.item:last-child{border-bottom:0}
+.t{font-size:14px;word-break:break-all}
+.c{font-size:12px;color:var(--mute)}
+.tag{display:inline-block;font-size:11px;background:var(--g3);color:var(--g1);border-radius:6px;padding:1px 6px;margin-left:4px}
+.hide{display:none}
+.hint{font-size:12px;color:var(--mute);margin-top:6px}
+</style>
+</head>
+<body>
+<header><h1>🌿 小说章节切分</h1><p>太长的章节自动切成 上 / 下 或 上 / 中 / 下，不拆段落</p></header>
+<main>
+<div class="card">
+  <h2>1. 放入小说</h2>
+  <div class="drop" id="drop"><b>点这里选 txt 文件</b><br><span id="fname">支持 UTF-8 和 GBK 编码</span></div>
+  <input type="file" id="file" accept=".txt,text/plain" class="hide">
+  <textarea id="paste" placeholder="或者直接把文字粘贴到这里"></textarea>
+</div>
+<div class="card">
+  <h2>2. 设置</h2>
+  <div class="row"><label>切分字数 <input type="number" id="limit" value="11000" step="500"></label>
+  <label>最后一份少于 <input type="number" id="merge" value="3000" step="500"> 字就并入前一份</label></div>
+  <div class="hint">数到切分字数时，跨过它的那一段会整段留在前一份，从下一段开始切。字数不算空格和换行。</div>
+  <div class="row" style="margin-top:12px">
+    <label><input type="checkbox" id="optAll" checked> 下载整本（一个 txt）</label>
+    <label><input type="checkbox" id="optEach" checked> 每章单独 txt</label>
+  </div>
+  <div class="row"><button id="go">开始切分</button></div>
+</div>
+<div class="card hide" id="res">
+  <h2>3. 结果</h2>
+  <div class="stat" id="stat"></div>
+  <div class="row">
+    <button id="dlAll">下载整本 txt</button>
+    <button id="dlEach" class="light">全部单章下载</button>
+  </div>
+  <div class="hint" id="eachHint">手机第一次全部下载时，浏览器可能会问是否允许下载多个文件，点允许就好。</div>
+  <div id="list" style="margin-top:8px"></div>
+</div>
+</main>
+<script>
+// 小说章节切分核心逻辑（浏览器和 node 共用）
+(function (root) {
+  const CH_RE = /^\s*(第\s*[零〇一二两三四五六七八九十百千万0-9０-９]+\s*[章回节卷])(.*)$/;
+
+  function countChars(s) {
+    // 字数 = 去掉所有空白后的字符数（含标点）
+    return s.replace(/\s/g, '').length;
+  }
+
+  function labels(n) {
+    if (n === 2) return ['上', '下'];
+    if (n === 3) return ['上', '中', '下'];
+    const cn = '一二三四五六七八九十';
+    const out = [];
+    for (let i = 1; i <= n; i++) out.push(i <= 10 ? cn[i - 1] : String(i));
+    return out;
+  }
+
+  function parseChapters(text) {
+    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    const chapters = [];
+    let cur = { title: null, num: '', name: '', lines: [] };
+    for (const line of lines) {
+      const m = line.match(CH_RE);
+      if (m && line.trim().length <= 60) {
+        if (cur.title !== null || cur.lines.some(l => l.trim())) chapters.push(cur);
+        cur = { title: line.trim(), num: m[1].replace(/\s+/g, ''), name: m[2].trim(), lines: [] };
+      } else {
+        cur.lines.push(line);
+      }
+    }
+    if (cur.title !== null || cur.lines.some(l => l.trim())) chapters.push(cur);
+    return chapters;
+  }
+
+  function trimBlank(arr) {
+    let a = 0, b = arr.length;
+    while (a < b && !arr[a].trim()) a++;
+    while (b > a && !arr[b - 1].trim()) b--;
+    return arr.slice(a, b);
+  }
+
+  function splitBody(lines, limit, mergeMin) {
+    const body = trimBlank(lines);
+    const parts = [];
+    let cur = [], cnt = 0;
+    for (const l of body) {
+      if (!cur.length && !l.trim()) continue;
+      cur.push(l);
+      cnt += countChars(l);
+      if (cnt >= limit) { parts.push(trimBlank(cur)); cur = []; cnt = 0; }
+    }
+    cur = trimBlank(cur);
+    if (cur.length) parts.push(cur);
+    // 最后一份太短 → 并入前一份
+    while (parts.length > 1 && countChars(parts[parts.length - 1].join('')) < mergeMin) {
+      const last = parts.pop();
+      parts[parts.length - 1] = parts[parts.length - 1].concat([''], last);
+    }
+    return parts;
+  }
+
+  function makeTitle(ch, label) {
+    const base = ch.name ? ch.num + '  ' + ch.name : ch.num;
+    return label ? base + '    ' + label : base;
+  }
+
+  function process(text, opts) {
+    const limit = opts.limit || 11000, mergeMin = opts.mergeMin == null ? 3000 : opts.mergeMin;
+    const out = []; // {title, body, chars, chapterIndex, partIndex, partCount}
+    parseChapters(text).forEach((ch, ci) => {
+      if (ch.title === null) { // 第一章之前的内容（简介等）原样保留
+        const body = trimBlank(ch.lines).join('\n');
+        if (body) out.push({ title: '', body, chars: countChars(body), chapterIndex: ci, partIndex: 0, partCount: 1, preface: true });
+        return;
+      }
+      const parts = splitBody(ch.lines, limit, mergeMin);
+      if (!parts.length) parts.push([]);
+      const lb = parts.length > 1 ? labels(parts.length) : [''];
+      parts.forEach((p, pi) => {
+        const body = p.join('\n');
+        out.push({ title: parts.length > 1 ? makeTitle(ch, lb[pi]) : ch.title, body, chars: countChars(body), chapterIndex: ci, partIndex: pi, partCount: parts.length, original: ch.title });
+      });
+    });
+    return out;
+  }
+
+  const api = { process, countChars, parseChapters };
+  if (typeof module !== 'undefined') module.exports = api; else root.Fenge = api;
+})(this);
+
+</script>
+<script>
+const $=id=>document.getElementById(id);
+let rawText='',baseName='小说',result=[];
+['limit','merge'].forEach(k=>{const v=localStorage.getItem('fenge_'+k);if(v)$(k).value=v;});
+['optAll','optEach'].forEach(k=>{const v=localStorage.getItem('fenge_'+k);if(v!==null)$(k).checked=v==='1';});
+$('drop').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const buf=await f.arrayBuffer();
+  try{rawText=new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch(_){rawText=new TextDecoder('gb18030').decode(buf);}
+  rawText=rawText.replace(/^\uFEFF/,'');
+  baseName=f.name.replace(/\.txt$/i,'');
+  $('fname').textContent=f.name+'（'+Fenge.countChars(rawText).toLocaleString()+' 字）';
+  $('paste').value='';
+};
+function safe(s){return s.replace(/[\\/:*?"<>|]/g,'_').replace(/\s+/g,' ').trim()||'未命名';}
+function download(name,text){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+  a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);
+}
+function partText(p){return p.title?p.title+'\n\n'+p.body+'\n':p.body+'\n';}
+function fileName(p,i){const pad=String(i+1).padStart(String(result.length).length,'0');return pad+' '+safe(p.title||'简介')+'.txt';}
+$('go').onclick=()=>{
+  const text=$('paste').value.trim()?$('paste').value:rawText;
+  if(!text.trim()){alert('先选一个 txt 文件或粘贴文字哦');return;}
+  if($('paste').value.trim()) baseName='小说';
+  const limit=+$('limit').value||11000, mergeMin=+$('merge').value||0;
+  localStorage.setItem('fenge_limit',limit);localStorage.setItem('fenge_merge',mergeMin);
+  localStorage.setItem('fenge_optAll',$('optAll').checked?'1':'0');localStorage.setItem('fenge_optEach',$('optEach').checked?'1':'0');
+  result=Fenge.process(text,{limit,mergeMin});
+  const chs=result.filter(p=>!p.preface&&p.partIndex===0).length;
+  const cut=result.filter(p=>p.partIndex===0&&p.partCount>1).length;
+  $('stat').textContent='共识别 '+chs+' 章，其中 '+cut+' 章被切开，切完共 '+result.length+' 份。';
+  $('dlAll').classList.toggle('hide',!$('optAll').checked);
+  $('dlEach').classList.toggle('hide',!$('optEach').checked);
+  $('eachHint').classList.toggle('hide',!$('optEach').checked);
+  const list=$('list');list.innerHTML='';
+  result.forEach((p,i)=>{
+    const d=document.createElement('div');d.className='item';
+    const info=document.createElement('div');
+    info.innerHTML='<div class="t"></div><div class="c"></div>';
+    info.querySelector('.t').textContent=p.title||'（第一章前的内容）';
+    if(p.partCount>1){const s=document.createElement('span');s.className='tag';s.textContent=(p.partIndex+1)+'/'+p.partCount;info.querySelector('.t').appendChild(s);}
+    info.querySelector('.c').textContent=p.chars.toLocaleString()+' 字';
+    d.appendChild(info);
+    if($('optEach').checked){const b=document.createElement('button');b.className='small light';b.textContent='下载';b.onclick=()=>download(fileName(p,i),partText(p));d.appendChild(b);}
+    list.appendChild(d);
+  });
+  $('res').classList.remove('hide');
+  $('res').scrollIntoView({behavior:'smooth'});
+};
+$('dlAll').onclick=()=>download(safe(baseName)+'（已切分）.txt',result.map(partText).join('\n'));
+$('dlEach').onclick=async()=>{
+  const b=$('dlEach');b.disabled=true;
+  for(let i=0;i<result.length;i++){download(fileName(result[i],i),partText(result[i]));b.textContent='下载中 '+(i+1)+'/'+result.length;await new Promise(r=>setTimeout(r,400));}
+  b.textContent='全部单章下载';b.disabled=false;
+};
+</script>
+</body>
+</html>
