@@ -87,19 +87,35 @@ button:disabled{opacity:.5}
     return out;
   }
 
+  // 备用：没有「第x章」时，识别「一　章名」「1、章名」这种（数字后要有空格或顿号，前一行是空行，行长≤40）
+  const ALT_RE = /^\s*([零〇一二两三四五六七八九十百]+|[0-9０-９]+)(?:[\s　]+|\s*[、.．]\s*)([^\s，。,！？!?；;].*)$/;
+
   function parseChapters(text) {
     const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    const main = parseWith(lines, (line) => {
+      const m = line.match(CH_RE);
+      return m && line.trim().length <= 60 ? { num: m[1].replace(/\s+/g, ''), name: (m[2] || '').trim() } : null;
+    });
+    if (main.some(c => c.title !== null)) return main;
+    return parseWith(lines, (line, i) => {
+      if (i > 0 && lines[i - 1].trim()) return null;
+      const m = line.match(ALT_RE);
+      return m && line.trim().length <= 40 ? { num: m[1], name: m[2].trim() } : null;
+    });
+  }
+
+  function parseWith(lines, detect) {
     const chapters = [];
     let cur = { title: null, num: '', name: '', lines: [] };
-    for (const line of lines) {
-      const m = line.match(CH_RE);
-      if (m && line.trim().length <= 60) {
+    lines.forEach((line, i) => {
+      const h = detect(line, i);
+      if (h) {
         if (cur.title !== null || cur.lines.some(l => l.trim())) chapters.push(cur);
-        cur = { title: line.trim(), num: m[1].replace(/\s+/g, ''), name: (m[2] || '').trim(), lines: [] };
+        cur = { title: line.trim(), num: h.num, name: h.name, lines: [] };
       } else {
         cur.lines.push(line);
       }
-    }
+    });
     if (cur.title !== null || cur.lines.some(l => l.trim())) chapters.push(cur);
     return chapters;
   }
