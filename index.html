@@ -92,9 +92,18 @@ button:disabled{opacity:.5}
 
   function parseChapters(text) {
     const lines = text.replace(/\r\n?/g, '\n').split('\n');
-    const main = parseWith(lines, (line) => {
+    // 标题不会以句号、逗号等结尾；整本只认出现最多的那一种（章/回/节/卷），防止正文「第三回是…」混进来
+    const hit = (line) => {
       const m = line.match(CH_RE);
-      return m && line.trim().length <= 60 ? { num: m[1].replace(/\s+/g, ''), name: (m[2] || '').trim() } : null;
+      if (!m || line.trim().length > 60 || /[。，,；;]$/.test(line.trim())) return null;
+      return m;
+    };
+    const cnt = {};
+    lines.forEach(l => { const m = hit(l); if (m) { const u = m[1].slice(-1); cnt[u] = (cnt[u] || 0) + 1; } });
+    const unit = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+    const main = parseWith(lines, (line) => {
+      const m = hit(line);
+      return m && m[1].slice(-1) === unit ? { num: m[1].replace(/\s+/g, ''), name: (m[2] || '').trim() } : null;
     });
     if (main.some(c => c.title !== null)) return main;
     return parseWith(lines, (line, i) => {
