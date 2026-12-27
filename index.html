@@ -70,7 +70,8 @@ button:disabled{opacity:.5}
 <script>
 // 小说章节切分核心逻辑（浏览器和 node 共用）
 (function (root) {
-  const CH_RE = /^\s*(第\s*[零〇一二两三四五六七八九十百千万0-9０-９]+\s*[章回节卷])(?:\s+(.*)|[:：]\s*(.*))?$/;
+  // 章号后可以是空白、冒号、行尾，或直接接章名；但接标点（如「第三回，」）不算标题
+  const CH_RE = /^\s*(第\s*[零〇一二两三四五六七八九十百千万0-9０-９]+\s*[章回节卷])(?:[\s:：]*$|\s*[:：、.．]?\s*([^\s，。,！？!?；;”"’'…、）)》」』].*))$/;
 
   function countChars(s) {
     // 字数 = 去掉所有空白后的字符数（含标点）
@@ -94,7 +95,7 @@ button:disabled{opacity:.5}
       const m = line.match(CH_RE);
       if (m && line.trim().length <= 60) {
         if (cur.title !== null || cur.lines.some(l => l.trim())) chapters.push(cur);
-        cur = { title: line.trim(), num: m[1].replace(/\s+/g, ''), name: (m[2] || m[3] || '').trim(), lines: [] };
+        cur = { title: line.trim(), num: m[1].replace(/\s+/g, ''), name: (m[2] || '').trim(), lines: [] };
       } else {
         cur.lines.push(line);
       }
@@ -198,7 +199,7 @@ $('go').onclick=()=>{
   result=Fenge.process(text,{limit,mergeMin});
   const chs=result.filter(p=>!p.preface&&p.partIndex===0).length;
   const cut=result.filter(p=>p.partIndex===0&&p.partCount>1).length;
-  $('stat').textContent='共识别 '+chs+' 章，其中 '+cut+' 章被切开，切完共 '+result.length+' 份。';
+  $('stat').textContent=chs?'共识别 '+chs+' 章，其中 '+cut+' 章被切开，切完共 '+result.length+' 份。':'没认出「第x章」标题，标题要单独占一行哦。';
   $('dlAll').classList.toggle('hide',!$('optAll').checked);
   $('dlEach').classList.toggle('hide',!$('optEach').checked);
   $('eachHint').classList.toggle('hide',!$('optEach').checked);
